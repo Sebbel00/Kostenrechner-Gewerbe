@@ -37,6 +37,7 @@ const P = {
   up: '<path d="M12 20V8M6 14l6-6 6 6M4 4h16"/>',
   cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h12l2-8H6"/>',
   alert: '<path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18v0"/>',
+  sort: '<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>',
   logout: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
 };
 export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[n] || ''}</svg>`;
@@ -86,7 +87,11 @@ function fieldHtml(f, v) {
   let input;
   switch (f.type) {
     case 'textarea': input = `<textarea id="${id}" name="${f.key}" rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea>`; break;
-    case 'select': input = `<select id="${id}" name="${f.key}">${(f.options || []).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(val) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`; break;
+    case 'select': {
+      const opt = (o) => `<option value="${esc(o.value)}" ${String(o.value) === String(val) ? 'selected' : ''}>${esc(o.label)}</option>`;
+      const groups = []; (f.options || []).forEach((o) => { const gname = o.group || ''; let gr = groups.find((x) => x.n === gname); if (!gr) groups.push((gr = { n: gname, o: [] })); gr.o.push(o); });
+      input = `<select id="${id}" name="${f.key}">${groups.map((gr) => (gr.n ? `<optgroup label="${esc(gr.n)}">${gr.o.map(opt).join('')}</optgroup>` : gr.o.map(opt).join(''))).join('')}</select>`; break;
+    }
     case 'checkbox': return `<label class="check ${f.half ? 'half' : ''}"><input type="checkbox" name="${f.key}" ${val ? 'checked' : ''}> <span>${esc(f.label)}</span>${f.help ? `<small>${esc(f.help)}</small>` : ''}</label>`;
     case 'image': input = `<div class="img-field">
         <div class="img-prev">${val ? `<img src="${esc(val)}" alt="">` : '<span>kein Bild</span>'}</div>

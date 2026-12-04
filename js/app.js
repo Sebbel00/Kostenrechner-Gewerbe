@@ -4,11 +4,17 @@ import { SEED_MATERIALIEN, SEED_STANDORTE } from './seed.js';
 import { $, $$, esc, eur, g, kg, dec, pct, dateDE, today, icon, toast, openModal, confirmDialog, formModal, formHtml, readForm, parseCSV, toCSV, download } from './ui.js';
 
 let store;
+const UIKEY = 'ft3-ui';
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch { saved = {}; }
 const ui = {
-  fil: { q: '', material: '', standort: '', marke: '', leer: false, sort: 'rest' },
-  kasse: { jahr: String(new Date().getFullYear()), q: '' },
+  fil: { q: '', material: '', standort: '', marke: '', farbe: '', spule: '', leer: false, sort: 'rest', ...(saved.fil || {}) },
+  kasse: { jahr: String(new Date().getFullYear()), q: '', typ: '', sort: 'asc', ...(saved.kasse || {}) },
+  mat: { filter: 'alle', sort: 'name', dir: 1, ...(saved.mat || {}) },
+  alleMats: false,
   r: null,
 };
+const saveUI = () => { try { localStorage.setItem(UIKEY, JSON.stringify({ fil: { ...ui.fil, q: '' }, kasse: { ...ui.kasse, q: '' }, mat: ui.mat })); } catch {} };
 
 /* ================= Helfer ================= */
 const S = () => state.settings;
@@ -22,12 +28,22 @@ const marken = () => uniq(state.filamente.map((f) => f.marke).concat(['Bambu Lab
 const farben = () => uniq(state.filamente.map((f) => f.farbe));
 const isActive = (f) => C.num(f.gewicht) > 0 && locById(f.standortId)?.typ !== 'einkauf';
 const restPct = (f) => Math.max(0, Math.min(100, (C.num(f.gewicht) / (C.num(f.netto, 1000) || 1000)) * 100));
-const matOptions = (empty = '– Material wählen –') => [{ value: '', label: empty }, ...state.materialien.map((m) => ({ value: m.id, label: m.name }))];
+const ownedMatIds = () => new Set(state.filamente.filter(isActive).map((f) => f.materialId));
+/** Favoriten + Materialien, von denen eine Spule im Bestand ist */
+const relevantMats = (alsoId = '') => { const o = ownedMatIds(); return state.materialien.filter((m) => m.favorit || o.has(m.id) || m.id === alsoId); };
+const matGroup = (m, owned) => (m.favorit ? '★ Favoriten' : owned.has(m.id) ? 'Im Bestand' : 'Weitere Materialien');
+const GROUP_ORDER = ['★ Favoriten', 'Im Bestand', 'Weitere Materialien'];
+const matOptions = (empty = '– Material wählen –') => {
+  const owned = ownedMatIds();
+  const list = state.materialien.map((m) => ({ value: m.id, label: m.name, group: matGroup(m, owned) }))
+    .sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || a.label.localeCompare(b.label, 'de'));
+  return [{ value: '', label: empty }, ...list];
+};
 const locOptions = (empty = '– kein Standort –') => [{ value: '', label: empty }, ...state.standorte.map((l) => ({ value: l.id, label: l.name }))];
 const spulenOptions = () => [{ value: '', label: '–' }, ...(S().spulenarten || []).map((s) => ({ value: s.name, label: `${s.name} (${s.tara} g leer)` }))];
 const swatch = (f, big = false) => {
   const img = f.bild || matById(f.materialId)?.bild;
-  if (big && f.bild) return `<img src="${esc(f.bild)}" alt="" loading="lazy">`;
+  if (big && f.bild) return `<img src="${esc(f.bild)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`;
   return `<span class="swatch ${big ? 'big' : ''}" style="--c:${esc(f.farbcode || '#666')}">${big && img ? `<img src="${esc(img)}" alt="">` : ''}</span>`;
 };
 
@@ -63,7 +79,7 @@ function render() {
     const foot = $('#side-foot');
     if (foot) foot.innerHTML = state.mode === 'demo'
       ? `<span class="badge warn" title="Daten liegen nur in diesem Browser">Demo-Modus</span>`
-      : `<span class="muted small" title="${esc(state.user?.email)}">${icon('user')} ${esc(state.user?.email || '')}</span>`;
+      : `<div class="acct"><span class="muted small" title="${esc(state.user?.email)}">${icon('user')} ${esc(state.user?.email || '')}</span><button class="btn ghost sm block" data-act="logout">${icon('logout')} Abmelden</button></div>`;
     const old = $('#view');
     const v = old.cloneNode(false); // frisches Element → keine doppelten Listener
     old.replaceWith(v);
@@ -117,7 +133,7 @@ function viewDashboard(v) {
       </section>
     </div>
     <section class="card"><h3>Letzte Kalkulationen</h3>
-      ${state.kalkulationen.length ? `<table class="tbl"><tbody>${[...state.kalkulationen].sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0)).slice(0, 6).map((k) => `<tr class="click" data-act="calc-load" data-id="${k.id}"><td>${esc(k.name)}</td><td class="muted">${esc(k.kunde || '')}</td><td class="r">${eur(k.ergebnis?.gesamt)} Kosten</td><td class="r"><b>${k.vk ? eur(k.vk) : '–'}</b></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Noch keine gespeichert.</p>'}
+      ${state.kalkulationen.length ? `<table class="tbl"><tbody>${[...state.kalkulationen].sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0)).slice(0, 6).map((k) => `<tr class="click" data-act="calc-load" data-id="${k.id}"><td>${esc(k.name)}</td><td class="muted">${esc(k.kunde || '')}</td><td class="r">${eur(calcCost(k))} Kosten</td><td class="r"><b>${k.vk ? eur(k.vk) : '–'}</b></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Noch keine gespeichert.</p>'}
     </section>`;
 }
 
@@ -194,30 +210,50 @@ function weighModal(f) {
 
 function viewFilamente(v) {
   const F = ui.fil;
+  const mats = relevantMats(F.material);
+  const opt = (val, label, cur) => `<option value="${esc(val)}" ${cur === val ? 'selected' : ''}>${esc(label)}</option>`;
+  const SORTS = [['rest', 'Restmenge ↑ (wenig zuerst)'], ['restd', 'Restmenge ↓ (viel zuerst)'], ['name', 'Marke & Farbe A–Z'], ['farbe', 'Farbe A–Z'], ['material', 'Material'], ['standort', 'Standort'], ['preis', 'Preis/kg ↑'], ['preisd', 'Preis/kg ↓'], ['neu', 'Zuletzt angelegt']];
+  const active = ['material', 'standort', 'marke', 'farbe', 'spule'].filter((k) => F[k]).length + (F.leer ? 1 : 0);
   v.innerHTML = header('Filamente', `<button class="btn primary" data-act="fil-add">${icon('plus')} Filament</button>`) + `
     <div class="toolbar">
-      <div class="search">${icon('search')}<input id="fq" placeholder="Suchen (Marke, Farbe, Material …)" value="${esc(F.q)}"></div>
-      <select id="fm"><option value="">Alle Materialien</option>${state.materialien.map((m) => `<option value="${m.id}" ${F.material === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
-      <select id="fs"><option value="">Alle Standorte</option>${state.standorte.map((l) => `<option value="${l.id}" ${F.standort === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
-      <select id="fb"><option value="">Alle Marken</option>${uniq(state.filamente.map((f) => f.marke)).map((b) => `<option ${F.marke === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
-      <select id="fo">${[['rest', 'Wenig Rest zuerst'], ['restd', 'Viel Rest zuerst'], ['name', 'Name'], ['neu', 'Neueste']].map(([k, l]) => `<option value="${k}" ${F.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="search">${icon('search')}<input id="fq" placeholder="Suchen (Marke, Farbe, Material, Standort …)" value="${esc(F.q)}"></div>
+      <label class="sortsel">${icon('sort')}<select id="fo">${SORTS.map(([k, l]) => opt(k, l, F.sort)).join('')}</select></label>
+    </div>
+    <div class="toolbar filters">
+      <select data-f="material"><option value="">Material: alle</option>${mats.map((m) => opt(m.id, (m.favorit ? '★ ' : '') + m.name, F.material)).join('')}</select>
+      <select data-f="standort"><option value="">Standort: alle</option>${state.standorte.map((l) => opt(l.id, l.name, F.standort)).join('')}</select>
+      <select data-f="marke"><option value="">Marke: alle</option>${uniq(state.filamente.map((f) => f.marke)).map((b) => opt(b, b, F.marke)).join('')}</select>
+      <select data-f="farbe"><option value="">Farbe: alle</option>${farben().map((b) => opt(b, b, F.farbe)).join('')}</select>
+      <select data-f="spule"><option value="">Spulenart: alle</option>${uniq(state.filamente.map((f) => f.spulenart)).map((b) => opt(b, b, F.spule)).join('')}</select>
       <label class="check inline"><input type="checkbox" id="fl" ${F.leer ? 'checked' : ''}> leere zeigen</label>
+      ${active ? `<button class="btn ghost sm" id="freset">${icon('x')} Filter zurücksetzen (${active})</button>` : ''}
     </div>
     <div id="fstat" class="fstat"></div>
     <div id="fgrid" class="fgrid"></div>`;
   const grid = $('#fgrid', v), stat = $('#fstat', v);
+  const ppk = (f) => C.spoolPricePerKg(f) ?? 0;
   const paint = () => {
     const q = F.q.toLowerCase();
-    let list = state.filamente.filter((f) => {
+    const list = state.filamente.filter((f) => {
       if (!F.leer && C.num(f.gewicht) <= 0) return false;
       if (F.material && f.materialId !== F.material) return false;
       if (F.standort && f.standortId !== F.standort) return false;
       if (F.marke && f.marke !== F.marke) return false;
-      if (q && ![f.marke, f.farbe, matById(f.materialId)?.name, locById(f.standortId)?.name, f.notiz].join(' ').toLowerCase().includes(q)) return false;
+      if (F.farbe && f.farbe !== F.farbe) return false;
+      if (F.spule && f.spulenart !== F.spule) return false;
+      if (q && ![f.marke, f.farbe, matById(f.materialId)?.name, locById(f.standortId)?.name, f.spulenart, f.notiz].join(' ').toLowerCase().includes(q)) return false;
       return true;
     });
-    const sorter = { rest: (a, b) => a.gewicht - b.gewicht, restd: (a, b) => b.gewicht - a.gewicht, name: (a, b) => fLabel(a).localeCompare(fLabel(b), 'de'), neu: (a, b) => (b.erstellt || 0) - (a.erstellt || 0) };
-    list.sort(sorter[F.sort]);
+    const cmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'de');
+    const sorter = {
+      rest: (a, b) => a.gewicht - b.gewicht, restd: (a, b) => b.gewicht - a.gewicht,
+      name: (a, b) => cmp(fLabel(a), fLabel(b)), farbe: (a, b) => cmp(a.farbe, b.farbe) || a.gewicht - b.gewicht,
+      material: (a, b) => cmp(matById(a.materialId)?.name, matById(b.materialId)?.name) || cmp(a.farbe, b.farbe),
+      standort: (a, b) => cmp(locById(a.standortId)?.name, locById(b.standortId)?.name) || cmp(a.farbe, b.farbe),
+      preis: (a, b) => ppk(a) - ppk(b), preisd: (a, b) => ppk(b) - ppk(a),
+      neu: (a, b) => (b.erstellt || 0) - (a.erstellt || 0),
+    };
+    list.sort(sorter[F.sort] || sorter.rest);
     const sum = list.reduce((s, f) => s + C.num(f.gewicht), 0);
     const mp = F.material ? matPrice(matById(F.material)) : null;
     stat.innerHTML = `<span><b>${list.length}</b> Spulen</span><span><b>${kg(sum)}</b> gesamt</span>${mp && mp.value ? `<span>Ø <b>${eur(mp.value)}</b>/kg</span>` : ''}`;
@@ -225,7 +261,7 @@ function viewFilamente(v) {
       const m = matById(f.materialId), l = locById(f.standortId), p = restPct(f);
       const lowC = C.num(f.gewicht) < C.num(S().lowStock) ? 'low' : '';
       return `<article class="fcard ${C.num(f.gewicht) <= 0 ? 'empty-spool' : ''}" data-act="fil-edit" data-id="${f.id}">
-        <div class="fimg" style="--c:${esc(f.farbcode || '#555')}">${f.bild ? `<img src="${esc(f.bild)}" alt="" loading="lazy">` : '<span class="spool-ic"></span>'}</div>
+        <div class="fimg" style="--c:${esc(f.farbcode || '#555')}">${f.bild ? `<img src="${esc(f.bild)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</div>
         <div class="fbody">
           <h4>${esc(fLabel(f))}</h4>
           <div class="fmeta">${m ? `<span class="badge">${esc(m.name)}</span>` : ''}${l ? `<span class="badge ${l.typ === 'einkauf' ? 'warn' : 'loc'}">${esc(l.name)}</span>` : ''}</div>
@@ -234,15 +270,14 @@ function viewFilamente(v) {
         </div>
         <div class="fquick"><button class="icon-btn" title="Wiegen / Verbrauch" data-act="fil-weigh" data-id="${f.id}">${icon('scale')}</button></div>
       </article>`;
-    }).join('') : empty(state.filamente.length ? 'Keine Treffer für diese Filter.' : 'Noch keine Filamente. Leg die erste Spule an oder importiere eine CSV in den Einstellungen.', `<button class="btn primary" data-act="fil-add">${icon('plus')} Filament</button>`);
+    }).join('') : empty(state.filamente.length ? 'Keine Treffer für diese Filter.' : 'Noch keine Filamente. Leg die erste Spule an oder spiel unter Einstellungen ein Backup ein.', `<button class="btn primary" data-act="fil-add">${icon('plus')} Filament</button>`);
   };
   paint();
   $('#fq', v).oninput = (e) => { F.q = e.target.value; paint(); };
-  $('#fm', v).onchange = (e) => { F.material = e.target.value; paint(); };
-  $('#fs', v).onchange = (e) => { F.standort = e.target.value; paint(); };
-  $('#fb', v).onchange = (e) => { F.marke = e.target.value; paint(); };
-  $('#fo', v).onchange = (e) => { F.sort = e.target.value; paint(); };
-  $('#fl', v).onchange = (e) => { F.leer = e.target.checked; paint(); };
+  $('#fo', v).onchange = (e) => { F.sort = e.target.value; saveUI(); paint(); };
+  $$('[data-f]', v).forEach((sel) => (sel.onchange = () => { F[sel.dataset.f] = sel.value; saveUI(); render(); }));
+  $('#fl', v).onchange = (e) => { F.leer = e.target.checked; saveUI(); render(); };
+  const rs = $('#freset', v); if (rs) rs.onclick = () => { Object.assign(F, { material: '', standort: '', marke: '', farbe: '', spule: '', leer: false }); saveUI(); render(); };
 }
 
 /* ================= Standorte ================= */
@@ -269,7 +304,7 @@ function viewStandorte(v) {
     (state.standorte.length ? `<div class="lgrid">${state.standorte.map((l) => {
       const fs = state.filamente.filter((f) => f.standortId === l.id && C.num(f.gewicht) > 0);
       return `<article class="lcard" data-go-loc="${l.id}">
-        <div class="limg">${l.bild ? `<img src="${esc(l.bild)}" alt="" loading="lazy">` : icon(l.typ === 'drucker' ? 'printer' : l.typ === 'einkauf' ? 'cart' : 'pin', 'xl')}</div>
+        <div class="limg">${l.bild ? `<img src="${esc(l.bild)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : icon(l.typ === 'drucker' ? 'printer' : l.typ === 'einkauf' ? 'cart' : 'pin', 'xl')}</div>
         <div class="lbody"><h4>${esc(l.name)} <span class="badge ${l.typ === 'einkauf' ? 'warn' : ''}">${TYPEN[l.typ] || ''}</span></h4>
         <p class="muted">${esc(l.beschreibung || '')}</p>
         <div class="frow"><span><b>${fs.length}</b> Spulen · ${kg(fs.reduce((s, f) => s + C.num(f.gewicht), 0))}</span>
@@ -290,6 +325,8 @@ function resolveQuelle(q) {
   return { preis: p, label: `${fLabel(f)} (${matById(f.materialId)?.name || ''})`, filamentId: id, materialId: f.materialId };
 }
 
+const calcCost = (k) => (k.ergebnis && k.ergebnis.gesamt ? k.ergebnis.gesamt : computeDraft({ ...newDraft(), ...k, positionen: k.positionen || [] }).res.gesamt);
+
 function computeDraft(r) {
   const pos = r.positionen.map((p) => ({ ...p, ...resolveQuelle(p.quelle) }));
   const drucker = locById(r.druckerId);
@@ -301,7 +338,7 @@ function computeDraft(r) {
 function quelleSelect(val, i) {
   const fil = state.filamente.filter((f) => C.num(f.gewicht) > 0 && locById(f.standortId)?.typ !== 'einkauf');
   return `<select data-pos="${i}" data-pk="quelle"><option value="">– Material wählen –</option>
-    <optgroup label="Material (Ø-Preis)">${state.materialien.map((m) => { const p = matPrice(m).value; return `<option value="m:${m.id}" ${val === 'm:' + m.id ? 'selected' : ''}>${esc(m.name)}${p ? ' · ' + eur(p) + '/kg' : ' · kein Preis'}</option>`; }).join('')}</optgroup>
+    <optgroup label="${ui.alleMats ? 'Alle Materialien' : 'Favoriten & im Bestand'} (Ø-Preis)">${(ui.alleMats ? state.materialien : relevantMats(val.startsWith('m:') ? val.slice(2) : '')).map((m) => { const p = matPrice(m).value; return `<option value="m:${m.id}" ${val === 'm:' + m.id ? 'selected' : ''}>${m.favorit ? '★ ' : ''}${esc(m.name)}${p ? ' · ' + eur(p) + '/kg' : ' · kein Preis'}</option>`; }).join('')}</optgroup>
     <optgroup label="Bestimmte Spule (wird abbuchbar)">${fil.map((f) => `<option value="f:${f.id}" ${val === 'f:' + f.id ? 'selected' : ''}>${esc(fLabel(f))} · ${esc(matById(f.materialId)?.name || '')} · ${g(f.gewicht)}</option>`).join('')}</optgroup></select>`;
 }
 
@@ -322,7 +359,8 @@ function viewRechner(v) {
         </div>
         <h4 class="form-sec">Material</h4>
         <div class="pos-list">${r.positionen.map((p, i) => `<div class="pos">${quelleSelect(p.quelle, i)}<div class="inp has-suf"><input data-pos="${i}" data-pk="gramm" inputmode="decimal" value="${esc(p.gramm)}" placeholder="0"><span class="suf">g</span></div>${r.positionen.length > 1 ? `<button class="icon-btn" data-act="pos-del" data-i="${i}" title="Entfernen">${icon('x')}</button>` : '<span></span>'}</div>`).join('')}</div>
-        <button class="btn ghost sm" data-act="pos-add">${icon('plus')} weiteres Material (Mehrfarbe/AMS)</button>
+        <div class="row-between"><button class="btn ghost sm" data-act="pos-add">${icon('plus')} weiteres Material (Mehrfarbe/AMS)</button>
+        <label class="check inline"><input type="checkbox" data-act="alle-mats" ${ui.alleMats ? 'checked' : ''}> alle Materialien zeigen</label></div>
         <h4 class="form-sec">Druck & Arbeit</h4>
         <div class="form-grid">
           <label class="field"><span>Drucker</span><select data-r="druckerId"><option value="">Standard (${dec(S().standardLeistung, 0)} W)</option>${drucker.map((d) => `<option value="${d.id}" ${r.druckerId === d.id ? 'selected' : ''}>${esc(d.name)}${d.leistung ? ` (${d.leistung} W)` : ''}</option>`).join('')}</select></label>
@@ -389,7 +427,7 @@ function viewRechner(v) {
   const paintList = (q = '') => {
     const list = [...state.kalkulationen].filter((k) => !q || [k.name, k.kunde].join(' ').toLowerCase().includes(q.toLowerCase())).sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0));
     klist.innerHTML = list.length ? `<table class="tbl"><thead><tr><th>Modell</th><th>Kunde</th><th>Datum</th><th class="r">Kosten</th><th class="r">Preis</th><th></th></tr></thead><tbody>${list.map((k) => `
-      <tr class="click ${k.id === r.id ? 'sel' : ''}" data-act="calc-load" data-id="${k.id}"><td>${esc(k.name)}</td><td>${esc(k.kunde || '')}</td><td>${k.erstellt ? new Date(k.erstellt).toLocaleDateString('de-DE') : ''}</td><td class="r">${eur(k.ergebnis?.gesamt)}</td><td class="r"><b>${k.vk ? eur(k.vk) : '–'}</b></td>
+      <tr class="click ${k.id === r.id ? 'sel' : ''}" data-act="calc-load" data-id="${k.id}"><td>${esc(k.name)}</td><td>${esc(k.kunde || '')}</td><td>${k.erstellt ? new Date(k.erstellt).toLocaleDateString('de-DE') : ''}</td><td class="r">${eur(calcCost(k))}</td><td class="r"><b>${k.vk ? eur(k.vk) : '–'}</b></td>
       <td class="r"><button class="icon-btn" data-act="calc-del" data-id="${k.id}" title="Löschen">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Noch nichts gespeichert.</p>';
   };
   paintList();
@@ -463,23 +501,28 @@ function viewKasse(v) {
   const jahre = uniq([String(new Date().getFullYear()), ...state.kasse.map((k) => (k.datum || '').slice(0, 4))]).reverse();
   v.innerHTML = header('Kassenbuch', `<button class="btn" data-act="kasse-csv">${icon('down')} CSV</button><button class="btn primary" data-act="kasse-add">${icon('plus')} Buchung</button>`) + `
     <div class="toolbar"><select id="kj"><option value="">Alle Jahre</option>${jahre.map((j) => `<option ${K.jahr === j ? 'selected' : ''}>${j}</option>`).join('')}</select>
+    <select id="kt2"><option value="">Einnahmen & Ausgaben</option><option value="ein" ${K.typ === 'ein' ? 'selected' : ''}>nur Einnahmen</option><option value="aus" ${K.typ === 'aus' ? 'selected' : ''}>nur Ausgaben</option></select>
+    <select id="ks"><option value="asc" ${K.sort === 'asc' ? 'selected' : ''}>Älteste zuerst</option><option value="desc" ${K.sort === 'desc' ? 'selected' : ''}>Neueste zuerst</option><option value="betrag" ${K.sort === 'betrag' ? 'selected' : ''}>Betrag ↓</option></select>
     <div class="search">${icon('search')}<input id="kq2" placeholder="Suchen" value="${esc(K.q)}"></div></div>
     <div id="kk" class="kpis"></div><section class="card flush"><div id="kt"></div></section>`;
   const paint = () => {
-    const list = state.kasse.filter((k) => (!K.jahr || (k.datum || '').startsWith(K.jahr)) && (!K.q || [k.text, k.kategorie, k.nr].join(' ').toLowerCase().includes(K.q.toLowerCase())))
+    const list = state.kasse.filter((k) => (!K.jahr || (k.datum || '').startsWith(K.jahr)) && (!K.typ || (K.typ === 'aus' ? k.typ === 'aus' : k.typ !== 'aus')) && (!K.q || [k.text, k.kategorie, k.nr].join(' ').toLowerCase().includes(K.q.toLowerCase())))
       .sort((a, b) => (a.datum || '').localeCompare(b.datum || '') || C.num(a.nr) - C.num(b.nr));
+    // Saldo immer chronologisch berechnen, danach für die Anzeige sortieren
+    let run = 0; const saldoOf = new Map(list.map((k) => [k.id, (run += (k.typ === 'aus' ? -1 : 1) * C.num(k.betrag))]));
+    if (K.sort === 'desc') list.reverse(); else if (K.sort === 'betrag') list.sort((a, b) => C.num(b.betrag) - C.num(a.betrag));
     const ein = list.filter((k) => k.typ !== 'aus').reduce((s, k) => s + C.num(k.betrag), 0);
     const aus = list.filter((k) => k.typ === 'aus').reduce((s, k) => s + C.num(k.betrag), 0);
     $('#kk', v).innerHTML = kpi('Einnahmen', eur(ein)) + kpi('Ausgaben', eur(aus)) + kpi('Saldo', eur(ein - aus));
-    let saldo = 0;
     $('#kt', v).innerHTML = list.length ? `<table class="tbl"><thead><tr><th>Nr.</th><th>Datum</th><th>Belegtext</th><th>Kategorie</th><th class="r">Einnahme</th><th class="r">Ausgabe</th><th class="r">Saldo</th></tr></thead><tbody>${list.map((k) => {
-      saldo += (k.typ === 'aus' ? -1 : 1) * C.num(k.betrag);
-      return `<tr class="click" data-act="kasse-edit" data-id="${k.id}"><td>${esc(k.nr)}</td><td>${dateDE(k.datum)}</td><td>${esc(k.text)}</td><td class="muted">${esc(k.kategorie || '')}</td><td class="r t-pos">${k.typ !== 'aus' ? eur(k.betrag) : ''}</td><td class="r t-neg">${k.typ === 'aus' ? eur(k.betrag) : ''}</td><td class="r">${eur(saldo)}</td></tr>`;
+      return `<tr class="click" data-act="kasse-edit" data-id="${k.id}"><td>${esc(k.nr)}</td><td>${dateDE(k.datum)}</td><td>${esc(k.text)}</td><td class="muted">${esc(k.kategorie || '')}</td><td class="r t-pos">${k.typ !== 'aus' ? eur(k.betrag) : ''}</td><td class="r t-neg">${k.typ === 'aus' ? eur(k.betrag) : ''}</td><td class="r">${eur(saldoOf.get(k.id))}</td></tr>`;
     }).join('')}</tbody></table>` : empty('Keine Buchungen in diesem Zeitraum.');
     ui.kasseList = list;
   };
   paint();
-  $('#kj', v).onchange = (e) => { K.jahr = e.target.value; paint(); };
+  $('#kj', v).onchange = (e) => { K.jahr = e.target.value; saveUI(); paint(); };
+  $('#kt2', v).onchange = (e) => { K.typ = e.target.value; saveUI(); paint(); };
+  $('#ks', v).onchange = (e) => { K.sort = e.target.value; saveUI(); paint(); };
   $('#kq2', v).oninput = (e) => { K.q = e.target.value; paint(); };
 }
 
@@ -489,6 +532,7 @@ function materialModal(m = null) {
     title: m ? m.name : 'Material hinzufügen', values: m || {}, wide: true,
     fields: [
       { key: 'name', label: 'Bezeichnung', half: true, placeholder: 'z. B. PLA Matte' },
+      { key: 'favorit', label: '★ Favorit – wird bei der Materialauswahl immer angezeigt', type: 'checkbox' },
       { key: 'preisOverride', label: 'Preis pro kg manuell', type: 'num', suffix: '€/kg', half: true, help: 'leer = Durchschnitt aus deinem Bestand wird verwendet' },
       { key: 'preisRef', label: 'Referenzpreis (Shop)', type: 'num', suffix: '€', third: true },
       { key: 'hdt', label: 'Wärmeformbeständigkeit', type: 'num', suffix: '°C', third: true },
@@ -503,15 +547,25 @@ function materialModal(m = null) {
   });
 }
 function viewMaterialien(v) {
-  const L = S().legende || [];
+  const L = S().legende || [], M = ui.mat, owned = ownedMatIds();
+  const cnt = (m) => state.filamente.filter((f) => f.materialId === m.id && isActive(f)).length;
+  const val = { name: (m) => m.name.toLowerCase(), preis: (m) => matPrice(m).value, spulen: cnt, ref: (m) => C.num(m.preisRef), hdt: (m) => C.num(m.hdt), zug: (m) => C.num(m.zug), biege: (m) => C.num(m.biege), schlag: (m) => C.num(m.schlag) };
+  let list = state.materialien.filter((m) => M.filter === 'alle' || (M.filter === 'fav' ? m.favorit : M.filter === 'bestand' ? owned.has(m.id) : m.favorit || owned.has(m.id)));
+  const f = val[M.sort] || val.name;
+  list.sort((a, b) => { const x = f(a), y = f(b); return (typeof x === 'string' ? x.localeCompare(y, 'de') : x - y) * M.dir; });
+  const th = (k, label, r = true) => `<th class="${r ? 'r' : ''} sortable ${M.sort === k ? 'on' : ''}" data-msort="${k}">${label}${M.sort === k ? (M.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  const u = (x, s) => (x !== '' && x !== undefined && x !== null ? dec(x, x % 1 ? 1 : 0) + ' ' + s : '');
   v.innerHTML = header('Materialien', `<button class="btn primary" data-act="mat-add">${icon('plus')} Material</button>`) + `
-    <section class="card flush">${state.materialien.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Material</th><th class="r">Ø €/kg (Bestand)</th><th class="r">Spulen</th><th class="r">Ref.-Preis</th><th class="r">HDT</th><th class="r">Zug</th><th class="r">Biege</th><th class="r">Schlag</th></tr></thead><tbody>
-      ${state.materialien.map((m) => { const p = matPrice(m); const n = state.filamente.filter((f) => f.materialId === m.id && C.num(f.gewicht) > 0).length;
-        const u = (x, s) => (x !== '' && x !== undefined ? dec(x, x % 1 ? 1 : 0) + ' ' + s : '');
-        return `<tr class="click" data-act="mat-edit" data-id="${m.id}"><td><b>${esc(m.name)}</b></td><td class="r">${p.value ? eur(p.value) : '–'} ${p.source === 'manuell' ? '<span class="badge">manuell</span>' : ''}</td><td class="r">${n || ''}</td><td class="r">${m.preisRef ? eur(m.preisRef) : ''}</td><td class="r">${u(m.hdt, '°C')}</td><td class="r">${u(m.zug, 'MPa')}</td><td class="r">${u(m.biege, 'MPa')}</td><td class="r">${u(m.schlag, 'kJ/m²')}</td></tr>`; }).join('')}
+    <div class="toolbar"><div class="seg">${[['alle', 'Alle'], ['relevant', 'Favoriten & Bestand'], ['fav', '★ Favoriten'], ['bestand', 'Im Bestand']].map(([k, l]) => `<button class="${M.filter === k ? 'on' : ''}" data-mfilter="${k}">${l}</button>`).join('')}</div>
+    <span class="muted small">Stern anklicken = Favorit. In Auswahllisten erscheinen nur Favoriten und Materialien, die du gerade besitzt.</span></div>
+    <section class="card flush">${state.materialien.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:42px"></th>${th('name', 'Material', false)}${th('preis', 'Ø €/kg')}${th('spulen', 'Spulen')}${th('ref', 'Ref.-Preis')}${th('hdt', 'HDT')}${th('zug', 'Zug')}${th('biege', 'Biege')}${th('schlag', 'Schlag')}</tr></thead><tbody>
+      ${list.map((m) => { const p = matPrice(m); const n = cnt(m);
+        return `<tr class="click" data-act="mat-edit" data-id="${m.id}"><td><button class="star ${m.favorit ? 'on' : ''}" data-act="mat-fav" data-id="${m.id}" title="${m.favorit ? 'Favorit entfernen' : 'Als Favorit markieren'}">${m.favorit ? '★' : '☆'}</button></td><td><b>${esc(m.name)}</b></td><td class="r">${p.value ? eur(p.value) : '–'} ${p.source === 'manuell' ? '<span class="badge">manuell</span>' : ''}</td><td class="r">${n || ''}</td><td class="r">${m.preisRef ? eur(m.preisRef) : ''}</td><td class="r">${u(m.hdt, '°C')}</td><td class="r">${u(m.zug, 'MPa')}</td><td class="r">${u(m.biege, 'MPa')}</td><td class="r">${u(m.schlag, 'kJ/m²')}</td></tr>`; }).join('') || `<tr><td colspan="9" class="muted">Keine Materialien in dieser Ansicht.</td></tr>`}
     </tbody></table></div>` : empty('Noch keine Materialien.', `<button class="btn primary" data-act="seed">Startdaten laden</button>`)}</section>
     <section class="card"><div class="card-head"><h3>Legende</h3><button class="btn ghost sm" data-act="legend-edit">Bearbeiten</button></div>
       <dl class="legend">${L.map((l) => `<dt>${esc(l.k)}</dt><dd>${esc(l.d)}</dd>`).join('')}</dl></section>`;
+  $$('[data-mfilter]', v).forEach((b) => (b.onclick = () => { M.filter = b.dataset.mfilter; saveUI(); render(); }));
+  $$('[data-msort]', v).forEach((h) => (h.onclick = () => { const k = h.dataset.msort; M.dir = M.sort === k ? -M.dir : 1; M.sort = k; saveUI(); render(); }));
 }
 
 /* ================= Einstellungen ================= */
@@ -540,8 +594,8 @@ function viewEinstellungen(v) {
     <section class="card"><div class="card-head"><h3>Kalkulationsvariablen</h3><button class="btn primary" id="save-kalk">${icon('save')} Speichern</button></div>
       <form id="kalk-form"></form></section>
     <section class="card"><div class="card-head"><h3>Materialkosten</h3><span class="muted small">Ø aus deinem Bestand – trag einen Wert ein, um ihn fest zu überschreiben</span></div>
-      ${state.materialien.length ? `<table class="tbl"><thead><tr><th>Material</th><th class="r">Spulen mit Preis</th><th class="r">Ø Bestand</th><th class="r" style="width:180px">Manuell €/kg</th><th class="r">Wird verwendet</th></tr></thead><tbody>
-      ${state.materialien.map((m) => { const p = matPrice(m); return `<tr><td>${esc(m.name)}</td><td class="r">${p.count || '–'}</td><td class="r">${p.avg ? eur(p.avg) : '–'}</td>
+      ${state.materialien.length ? `<p class="muted small">Gezeigt werden Favoriten und Materialien im Bestand. Alle siehst du unter <a href="#/materialien">Materialien</a>.</p><table class="tbl"><thead><tr><th>Material</th><th class="r">Spulen mit Preis</th><th class="r">Ø Bestand</th><th class="r" style="width:180px">Manuell €/kg</th><th class="r">Wird verwendet</th></tr></thead><tbody>
+      ${relevantMats().map((m) => { const p = matPrice(m); return `<tr><td>${m.favorit ? '★ ' : ''}${esc(m.name)}</td><td class="r">${p.count || '–'}</td><td class="r">${p.avg ? eur(p.avg) : '–'}</td>
         <td class="r"><div class="inp has-suf sm"><input data-override="${m.id}" inputmode="decimal" value="${m.preisOverride ? dec(m.preisOverride) : ''}" placeholder="auto"><span class="suf">€</span></div></td>
         <td class="r"><b>${p.value ? eur(p.value) : '–'}</b></td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">Noch keine Materialien.</p>'}
     </section>
@@ -598,12 +652,29 @@ async function importJSON(file) {
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    if (!(await confirmDialog('Backup einspielen? Einträge mit gleicher ID werden überschrieben, alles andere bleibt erhalten.', 'Einspielen'))) return;
+    if (!(await confirmDialog('Backup einspielen? Materialien und Standorte mit gleichem Namen werden zusammengeführt, gleiche Einträge überschrieben – nichts wird doppelt angelegt.', 'Einspielen'))) return;
+    const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, '');
+    const map = {};
     let n = 0;
-    for (const c of ['materialien', 'standorte', 'filamente', 'kasse', 'kalkulationen']) for (const item of data[c] || []) { const { id, ...rest } = item; await store.update(c, id, rest); n++; }
+    for (const c of ['materialien', 'standorte']) for (const item of data[c] || []) {
+      const { id, ...rest } = item;
+      const hit = state[c].find((x) => norm(x.name) === norm(item.name));
+      const target = hit ? hit.id : id;
+      map[id] = target;
+      await store.update(c, target, rest); n++;
+    }
+    const re = (v) => map[v] ?? v;
+    for (const item of data.filamente || []) { const { id, ...rest } = item; rest.materialId = re(rest.materialId); rest.standortId = re(rest.standortId); await store.update('filamente', id, rest); n++; }
+    for (const item of data.kasse || []) { const { id, ...rest } = item; await store.update('kasse', id, rest); n++; }
+    for (const item of data.kalkulationen || []) {
+      const { id, ...rest } = item;
+      rest.druckerId = re(rest.druckerId);
+      rest.positionen = (rest.positionen || []).map((p) => ({ ...p, quelle: p.quelle ? p.quelle.slice(0, 2) + re(p.quelle.slice(2)) : '' }));
+      await store.update('kalkulationen', id, rest); n++;
+    }
     if (data.settings) await store.saveSettings(data.settings);
     toast(`${n} Einträge importiert`);
-  } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 'err'); }
+  } catch (e) { console.error(e); toast('Import fehlgeschlagen: ' + e.message, 'err'); }
 }
 
 async function importCSV(file) {
@@ -648,7 +719,9 @@ document.addEventListener('click', async (e) => {
     case 'loc-add': standortModal(); break;
     case 'loc-edit': e.stopPropagation(); standortModal(locById(id)); break;
     case 'mat-add': materialModal(); break;
-    case 'mat-edit': materialModal(matById(id)); break;
+    case 'mat-edit': if (!e.target.closest('[data-act="mat-fav"]')) materialModal(matById(id)); break;
+    case 'mat-fav': { e.stopPropagation(); const m = matById(id); await store.update('materialien', id, { favorit: !m.favorit }); break; }
+    case 'alle-mats': ui.alleMats = a.checked; render(); break;
     case 'kasse-add': kasseModal(); break;
     case 'kasse-edit': kasseModal(state.kasse.find((k) => k.id === id)); break;
     case 'kasse-csv': download(`kassenbuch-${ui.kasse.jahr || 'alle'}.csv`, toCSV(ui.kasseList || [], [
@@ -674,7 +747,7 @@ document.addEventListener('click', async (e) => {
       onSubmit: (d) => store.saveSettings({ legende: d.txt.split('\n').map((l) => l.split('=')).filter((p) => p[0].trim()).map(([k, ...r]) => ({ k: k.trim(), d: r.join('=').trim() })) }) }); break;
     case 'seed': await seed(); break;
     case 'backup': backup(); break;
-    case 'logout': await store.signOut(); break;
+    case 'logout': try { await store.signOut(); ui.r = null; toast('Abgemeldet'); } catch (err) { toast('Abmelden fehlgeschlagen: ' + err.message, 'err'); } break;
   }
 });
 
