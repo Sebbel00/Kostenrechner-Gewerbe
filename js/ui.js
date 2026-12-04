@@ -128,7 +128,7 @@ export function readForm(root, fields) {
 export function bindFormExtras(root) {
   $$('.img-field', root).forEach((box) => {
     const hidden = $('input[type=hidden]', box), prev = $('.img-prev', box);
-    const set = (v) => { hidden.value = v; prev.innerHTML = v ? `<img src="${esc(v)}" alt="">` : '<span>kein Bild</span>'; };
+    const set = (v) => { hidden.value = v; prev.innerHTML = v ? `<img src="${esc(v)}" alt="">` : '<span>kein Bild</span>'; hidden.dispatchEvent(new Event('input', { bubbles: true })); };
     $('[data-imgfile]', box).addEventListener('change', async (e) => {
       const file = e.target.files[0]; if (!file) return;
       set(await resizeImage(file, 480));

@@ -1,7 +1,7 @@
 import { state, initStore } from './db.js';
 import * as C from './calc.js';
 import { SEED_MATERIALIEN, SEED_STANDORTE } from './seed.js';
-import { $, $$, esc, eur, g, kg, dec, pct, dateDE, today, icon, toast, openModal, confirmDialog, formModal, formHtml, readForm, parseCSV, toCSV, download } from './ui.js';
+import { $, $$, esc, eur, g, kg, dec, pct, dateDE, today, icon, toast, openModal, confirmDialog, formModal, formHtml, readForm, bindFormExtras, parseCSV, toCSV, download } from './ui.js';
 
 let store;
 const UIKEY = 'ft3-ui';
@@ -63,7 +63,7 @@ const go = (r) => (location.hash = '#/' + r);
 function renderShell() {
   $('#app').innerHTML = `
     <aside class="side">
-      <div class="brand"><img src="assets/logo.svg" alt=""><div><b>Filament</b><small>3D-Print Sebbel</small></div></div>
+      <div class="brand"><img src="assets/logo-icon.png" alt="3D-Print Sebbel"><div><b>Filament</b><small>3D-Print Sebbel</small></div></div>
       <nav>${Object.entries(ROUTES).map(([k, v]) => `<a href="#/${k}" data-nav="${k}">${icon(v.i)}<span class="nl">${v.t}</span><span class="ns">${v.s}</span></a>`).join('')}</nav>
       <div class="side-foot" id="side-foot"></div>
     </aside>
@@ -314,7 +314,7 @@ function viewStandorte(v) {
 }
 
 /* ================= Kostenrechner ================= */
-const newDraft = () => ({ id: null, name: '', kunde: '', positionen: [{ quelle: '', gramm: '' }], druckerId: '', stunden: '', minuten: '', arbeit: '', zusatz: '', versand: '', vk: '', ziel: S().standardGewinn, notiz: '' });
+const newDraft = () => ({ id: null, name: '', kunde: '', positionen: [{ quelle: '', gramm: '' }], druckerId: '', stunden: '', minuten: '', arbeit: '', zusatz: '', versand: '', vk: '', ziel: S().standardGewinn, notiz: '', bild: '' });
 
 function resolveQuelle(q) {
   if (!q) return { preis: 0, label: '–' };
@@ -371,6 +371,7 @@ function viewRechner(v) {
           <div class="field half">${inp('versand', 'Versandkosten', '€')}</div>
         </div>
         <label class="field"><span>Notiz</span><textarea data-r="notiz" rows="2">${esc(r.notiz)}</textarea></label>
+        <div id="r-bild">${formHtml([{ key: 'bild', label: 'Bild des Modells (erscheint in der Kundenansicht)', type: 'image' }], r)}</div>
       </section>
       <div class="calc-side">
         <section class="card sticky"><h3>Kosten</h3><div id="r-costs"></div>
@@ -411,6 +412,8 @@ function viewRechner(v) {
     <button class="btn ghost sm" data-act="calc-take" data-p="${pr.gerundet}">Preis ${eur(pr.gerundet)} übernehmen</button>`;
   };
   paint();
+  bindFormExtras($('#r-bild', v));
+  $('#r-bild [name=bild]', v).dataset.r = 'bild';
 
   v.addEventListener('input', (e) => {
     const t = e.target;
@@ -427,7 +430,7 @@ function viewRechner(v) {
   const paintList = (q = '') => {
     const list = [...state.kalkulationen].filter((k) => !q || [k.name, k.kunde].join(' ').toLowerCase().includes(q.toLowerCase())).sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0));
     klist.innerHTML = list.length ? `<table class="tbl"><thead><tr><th>Modell</th><th>Kunde</th><th>Datum</th><th class="r">Kosten</th><th class="r">Preis</th><th></th></tr></thead><tbody>${list.map((k) => `
-      <tr class="click ${k.id === r.id ? 'sel' : ''}" data-act="calc-load" data-id="${k.id}"><td>${esc(k.name)}</td><td>${esc(k.kunde || '')}</td><td>${k.erstellt ? new Date(k.erstellt).toLocaleDateString('de-DE') : ''}</td><td class="r">${eur(calcCost(k))}</td><td class="r"><b>${k.vk ? eur(k.vk) : '–'}</b></td>
+      <tr class="click ${k.id === r.id ? 'sel' : ''}" data-act="calc-load" data-id="${k.id}"><td><span class="cname">${k.bild ? `<img class="thumb" src="${esc(k.bild)}" alt="" onerror="this.remove()">` : ''}${esc(k.name)}</span></td><td>${esc(k.kunde || '')}</td><td>${k.erstellt ? new Date(k.erstellt).toLocaleDateString('de-DE') : ''}</td><td class="r">${eur(calcCost(k))}</td><td class="r"><b>${k.vk ? eur(k.vk) : '–'}</b></td>
       <td class="r"><button class="icon-btn" data-act="calc-del" data-id="${k.id}" title="Löschen">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Noch nichts gespeichert.</p>';
   };
   paintList();
@@ -444,7 +447,8 @@ function customerView() {
     <div class="modal-head no-print"><h3>Kundenansicht</h3><button class="icon-btn" data-close>${icon('x')}</button></div>
     <div class="modal-body print-area">
       <div class="quote">
-        <div class="q-head"><img src="assets/logo.svg" alt=""><div><b>${esc(s.firma)}</b><small>${new Date().toLocaleDateString('de-DE')}</small></div></div>
+        <div class="q-head"><img src="assets/logo.png" alt="${esc(s.firma)}"><div class="q-meta"><b>Angebot</b><small>${new Date().toLocaleDateString('de-DE')}</small></div></div>
+        ${r.bild ? `<img class="q-img" src="${esc(r.bild)}" alt="">` : ''}
         <h2>${esc(r.name || 'Ihr 3D-Druck')}</h2>${r.kunde ? `<p class="muted">für ${esc(r.kunde)}</p>` : ''}
         <div class="q-grid">
           <div><span>Material</span><b>${esc(mats || '–')}</b></div>
@@ -754,7 +758,7 @@ document.addEventListener('click', async (e) => {
 /* ================= Login ================= */
 function renderLogin() {
   $('#app').innerHTML = `<div class="login"><form class="card" id="login">
-    <img src="assets/logo.svg" alt="" class="login-logo"><h2>Filament-Tracker</h2><p class="muted">3D-Print Sebbel</p>
+    <div class="login-logo"><img src="assets/logo.png" alt="3D-Print Sebbel"></div><h2>Filament-Tracker</h2>
     <label class="field"><span>E-Mail</span><input name="email" type="email" autocomplete="username" required></label>
     <label class="field"><span>Passwort</span><input name="pw" type="password" autocomplete="current-password" required minlength="6"></label>
     <button class="btn primary block">Anmelden</button>
